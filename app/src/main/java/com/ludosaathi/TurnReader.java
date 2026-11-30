@@ -14,11 +14,24 @@ final class TurnReader {
     private static final int SIZE = 24;
     private final Map<Turn, int[][]> references = new EnumMap<>(Turn.class);
 
+    final PawnReader pawns;
+
     TurnReader(MediaMetadataRetriever video) {
         save(video, Turn.ROLL, 5, 49.5);
         save(video, Turn.SELECT, 8.5, 43);
         save(video, Turn.WAIT, 15, 45, 46, 47.5);
         save(video, Turn.FINISHED, 310);
+        Bitmap normal = frame(video, 60);
+        try {
+            Bitmap highlighted = frame(video, 62);
+            try {
+                pawns = new PawnReader(normal, highlighted);
+            } finally {
+                highlighted.recycle();
+            }
+        } finally {
+            normal.recycle();
+        }
     }
 
     private void save(MediaMetadataRetriever video, Turn turn, double... seconds) {
