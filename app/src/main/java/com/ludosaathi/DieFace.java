@@ -8,9 +8,16 @@ final class DieFace {
     private static final int[] Y = {1321, 1337, 1353};
 
     static int read(Bitmap screen) {
+        int standard = readGrid(screen, X, Y);
+        if (standard != 0) return standard;
+        int compact = readGrid(screen, new int[]{240, 250, 262}, new int[]{1325, 1337, 1348});
+        return compact == 2 || compact == 3 ? compact : 0;
+    }
+
+    private static int readGrid(Bitmap screen, int[] columns, int[] rows) {
         int mask = 0;
-        for (int y : Y) {
-            for (int x : X) {
+        for (int y : rows) {
+            for (int x : columns) {
                 int dark = 0;
                 for (int dy = -2; dy <= 2; dy++) {
                     for (int dx = -2; dx <= 2; dx++) {

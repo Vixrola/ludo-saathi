@@ -114,6 +114,7 @@ final class TurnReader {
 
     private static boolean activeOutline(int[] pixels, int offset) {
         int colored = 0;
+        int redOutline = 0;
         for (int index = offset; index < offset + SIZE * SIZE; index++) {
             int color = pixels[index];
             int red = (color >> 16) & 255;
@@ -122,8 +123,9 @@ final class TurnReader {
             boolean greenOrGold = green >= 100 && green - blue >= 30
                     && 2 * green - red - blue >= 35;
             if (greenOrGold) colored++;
+            if (red >= 140 && red - green >= 60 && red - blue >= 55) redOutline++;
         }
-        return colored >= 20;
+        return colored >= 20 || redOutline >= 7;
     }
 
     private static Bitmap frame(MediaMetadataRetriever video, double seconds) {
