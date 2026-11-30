@@ -24,7 +24,12 @@ public final class LiveScreenService extends AccessibilityService {
     private boolean geminiBusy;
     private long lastGeminiRequestMs = -10_000;
     private GeminiTurn geminiTurn;
-    private int geminiCell = -1;
+    private GeminiMoves.Decision geminiDecision;
+    private long candidateSinceMs;
+    private long leadHoldUntilMs;
+    private boolean leadHoldUsed;
+    private static final long GEMINI_BUDGET_MS = 1400;
+    private static final long LEAD_HOLD_MS = 600;
     private String geminiStatus;
     private record GeminiTurn(PawnReader.Board board, int die) {}
     private TurnReader.Turn lastTap;
@@ -213,6 +218,9 @@ public final class LiveScreenService extends AccessibilityService {
         previousBoard = board;
         if (turn != candidate || die != candidateDie) {
             if (turn != TurnReader.Turn.UNCLEAR) clearGemini();
+            candidateSinceMs = SystemClock.elapsedRealtime();
+            leadHoldUntilMs = 0;
+            leadHoldUsed = false;
             candidateDie = die;
             cancelMessage();
             candidate = turn;
@@ -231,14 +239,13 @@ public final class LiveScreenService extends AccessibilityService {
         if (turn == TurnReader.Turn.WAIT) lastTap = null;
         int selectedCell = turn == TurnReader.Turn.SELECT && board != null
                 ? MovePicker.choose(board, die) : -1;
-        boolean shouldRoll = turn == TurnReader.Turn.ROLL && geminiKey == null;
-        if (geminiKey != null && turn == TurnReader.Turn.ROLL && gameBoard
-                && gameInForeground() && turn != lastTap) {
-            shouldRoll = chooseWithGemini(null, 0, pixels) == GeminiMoves.ROLL_ACTION;
-        }
-        if (geminiKey != null && turn == TurnReader.Turn.SELECT) {
-            selectedCell = gameBoard && gameInForeground() && turn != lastTap
-                    ? chooseWithGemini(board, die, pixels) : -1;
+        boolean shouldRoll = turn == TurnReader.Turn.ROLL;
+        if (geminiKey != null && gameBoard && gameInForeground() && turn != lastTap
+                && (shouldRoll || turn == TurnReader.Turn.SELECT)) {
+            int localAction = shouldRoll ? GeminiMoves.ROLL_ACTION : selectedCell;
+            int action = resolveGemini(board, die, pixels, localAction);
+            shouldRoll = turn == TurnReader.Turn.ROLL && action == GeminiMoves.ROLL_ACTION;
+            selectedCell = turn == TurnReader.Turn.SELECT ? action : -1;
         }
         if (play && gameBoard && gameInForeground() && turn != lastTap) {
             if (shouldRoll) tap(250, 1337, turn);
@@ -277,14 +284,56 @@ public final class LiveScreenService extends AccessibilityService {
 
     private void clearGemini() {
         geminiTurn = null;
-        geminiCell = -1;
+        geminiDecision = null;
         geminiStatus = null;
     }
 
-    private int chooseWithGemini(PawnReader.Board board, int die, Bitmap pixels) {
+    private int resolveGemini(PawnReader.Board board, int die, Bitmap pixels, int localAction) {
+        long now = SystemClock.elapsedRealtime();
         GeminiTurn current = new GeminiTurn(board, die);
-        if (current.equals(geminiTurn)) return geminiCell;
-        if (geminiBusy || SystemClock.elapsedRealtime() - lastGeminiRequestMs < 3000) return -1;
+        if (current.equals(geminiTurn) && geminiDecision != null) {
+            if (!geminiDecision.protectLead() || !turnHasTime(pixels)) return geminiDecision.action();
+            if (!leadHoldUsed) {
+                leadHoldUsed = true;
+                leadHoldUntilMs = now + LEAD_HOLD_MS;
+            }
+            if (now < leadHoldUntilMs) {
+                geminiStatus = "protecting lead · brief wait";
+                return -1;
+            }
+            return geminiDecision.action();
+        }
+        if (now - candidateSinceMs >= GEMINI_BUDGET_MS) {
+            geminiStatus = "using local move";
+            return localAction;
+        }
+        if (localAction >= 0) requestGemini(board, die, pixels);
+        return -1;
+    }
+
+    private boolean turnHasTime(Bitmap pixels) {
+        if (captureGapMs > 1000) return false;
+        // A broad green outline indicates the early part of the local dice countdown.
+        int green = 0;
+        int sampled = 0;
+        for (int y = 1274; y < 1400; y += 4) {
+            for (int x = 188; x < 313; x += 4) {
+                if (x > 199 && x < 303 && y > 1286 && y < 1390) continue;
+                int color = pixels.getPixel(x * pixels.getWidth() / 720, y * pixels.getHeight() / 1640);
+                int r = android.graphics.Color.red(color);
+                int g = android.graphics.Color.green(color);
+                int b = android.graphics.Color.blue(color);
+                if (g > 110 && g - r > 30 && g - b > 15) green++;
+                sampled++;
+            }
+        }
+        return green * 100 >= 18 * sampled;
+    }
+
+    private void requestGemini(PawnReader.Board board, int die, Bitmap pixels) {
+        GeminiTurn current = new GeminiTurn(board, die);
+        if (current.equals(geminiTurn)) return;
+        if (geminiBusy || SystemClock.elapsedRealtime() - lastGeminiRequestMs < 600) return;
         clearGemini();
         boolean roll = board == null;
         java.util.List<MovePicker.Move> moves = roll ? java.util.List.of()
@@ -292,15 +341,17 @@ public final class LiveScreenService extends AccessibilityService {
         java.util.List<Integer> legal = roll ? java.util.List.of(GeminiMoves.ROLL_ACTION)
                 : moves.stream().map(MovePicker.Move::source)
                         .collect(java.util.stream.Collectors.toList());
-        if (legal.isEmpty()) return -1;
+        if (legal.isEmpty()) return;
 
         byte[] image;
+        byte[] clock;
         try {
             image = GeminiMoves.boardImage(pixels, roll);
+            clock = roll ? null : GeminiMoves.clockImage(pixels);
         } catch (RuntimeException error) {
             geminiStatus = "could not prepare board for Gemini";
             geminiTurn = current;
-            return -1;
+            return;
         }
         String key = geminiKey;
         long requestSession = session;
@@ -309,10 +360,10 @@ public final class LiveScreenService extends AccessibilityService {
         geminiTurn = current;
         geminiStatus = "asking Gemini";
         geminiThread.execute(() -> {
-            int cell = -1;
+            GeminiMoves.Decision decision = null;
             String error = roll ? "Gemini did not confirm roll" : "Gemini returned no legal move";
             try {
-                cell = GeminiMoves.choose(key, image, die, legal, moves);
+                decision = GeminiMoves.choose(key, image, clock, die, legal, moves);
             } catch (java.io.IOException failure) {
                 String message = failure.getMessage();
                 error = message != null && message.matches("Gemini HTTP [0-9]{3}")
@@ -320,16 +371,16 @@ public final class LiveScreenService extends AccessibilityService {
             } catch (Exception failure) {
                 error = "Gemini response unreadable";
             }
-            final int answer = cell;
-            final String status = cell < 0 ? error : "Gemini chose a move";
+            final GeminiMoves.Decision answer = decision;
+            final String status = answer == null ? error
+                    : answer.action() < 0 ? "Gemini chose to wait" : "Gemini chose a move";
             handler.post(() -> {
                 geminiBusy = false;
                 if (session != requestSession || geminiTurn != current) return;
-                geminiCell = answer;
+                geminiDecision = answer;
                 geminiStatus = status;
             });
         });
-        return -1;
     }
 
     private void tap(double x, double y, TurnReader.Turn turn) {
