@@ -23,6 +23,7 @@ public final class LiveScreenService extends AccessibilityService {
     private TurnReader.Turn candidate;
     private TurnReader.Turn confirmed;
     private Toast message;
+    private int candidateDie;
 
     static boolean isConnected() {
         return connected != null;
@@ -101,7 +102,8 @@ public final class LiveScreenService extends AccessibilityService {
                             return;
                         }
                         try {
-                            show(reader.classify(pixels));
+                            TurnReader.Turn turn = reader.classify(pixels);
+                            show(turn, turn == TurnReader.Turn.SELECT ? DieFace.read(pixels) : 0);
                         } finally {
                             pixels.recycle();
                         }
@@ -116,7 +118,7 @@ public final class LiveScreenService extends AccessibilityService {
             @Override
             public void onFailure(int errorCode) {
                 if (request != session) return;
-                show(TurnReader.Turn.UNCLEAR);
+                show(TurnReader.Turn.UNCLEAR, 0);
                 handler.postDelayed(poll, 1200);
             }
         });
@@ -134,8 +136,9 @@ public final class LiveScreenService extends AccessibilityService {
         message = null;
     }
 
-    private void show(TurnReader.Turn turn) {
-        if (turn != candidate) {
+    private void show(TurnReader.Turn turn, int die) {
+        if (turn != candidate || die != candidateDie) {
+            candidateDie = die;
             cancelMessage();
             candidate = turn;
             confirmed = null;
@@ -150,7 +153,7 @@ public final class LiveScreenService extends AccessibilityService {
         }
         String label = switch (turn) {
             case ROLL -> "YOUR TURN · ROLL";
-            case SELECT -> "YOUR TURN · SELECT";
+            case SELECT -> die == 0 ? "YOUR TURN · SELECT" : "DIE " + die + " · SELECT";
             case WAIT -> "WAIT";
             case FINISHED -> "MATCH COMPLETE";
             case UNCLEAR -> "SCREEN UNCLEAR";
