@@ -34,6 +34,7 @@ public final class LiveScreenService extends AccessibilityService {
     private TurnReader.Turn candidate;
     private TurnReader.Turn confirmed;
     private Toast message;
+    private String lastLabel;
     private int candidateDie;
     private PawnReader.Board previousBoard;
 
@@ -145,6 +146,7 @@ public final class LiveScreenService extends AccessibilityService {
     }
 
     private void clearObservation() {
+        lastLabel = null;
         previousBoard = null;
         candidate = null;
         confirmed = null;
@@ -165,9 +167,10 @@ public final class LiveScreenService extends AccessibilityService {
             cancelMessage();
             candidate = turn;
             confirmed = null;
+            lastLabel = null;
             return;
         }
-        if (turn == confirmed) return;
+
         if (turn == TurnReader.Turn.SELECT && !stableBoard) return;
         confirmed = turn;
         if (turn == TurnReader.Turn.FINISHED) {
@@ -193,6 +196,17 @@ public final class LiveScreenService extends AccessibilityService {
         if (turn == TurnReader.Turn.SELECT && stableBoard) {
             label += " · visible Y " + board.yellow().size() + " / R " + board.red().size();
         }
+        if (play && (turn == TurnReader.Turn.ROLL || turn == TurnReader.Turn.SELECT)) {
+            if (!gameBoard) label += " · board layout unclear";
+            else if (turn == lastTap) label += " · tap sent";
+            else if (turn == TurnReader.Turn.SELECT && die == 0) label += " · reading die";
+            else if (turn == TurnReader.Turn.SELECT && MovePicker.choose(board, die) < 0)
+                label += " · waiting for a complete playable board";
+            else label += " · Android declined tap";
+        }
+        if (label.equals(lastLabel)) return;
+        cancelMessage();
+        lastLabel = label;
         message = Toast.makeText(this, "LudoSaathi · " + label, Toast.LENGTH_SHORT);
         message.show();
     }
