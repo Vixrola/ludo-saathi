@@ -54,6 +54,7 @@ public final class LiveScreenService extends AccessibilityService {
     private long lastCaptureRequest = -10_000;
     private int candidateDie;
     private PawnReader.Board previousBoard;
+    private int previousLocalCell = -1;
 
     static boolean isConnected() {
         return connected != null;
@@ -64,6 +65,8 @@ public final class LiveScreenService extends AccessibilityService {
         connected.stop();
         connected.reader = reader;
         connected.play = play;
+        connected.getSharedPreferences("diagnostics", MODE_PRIVATE).edit()
+                .remove("last_move").apply();
         connected.geminiKey = geminiKey;
         connected.target = packageName;
         connected.expiresAt = SystemClock.elapsedRealtime() + SESSION_LENGTH_MS;
@@ -202,6 +205,7 @@ public final class LiveScreenService extends AccessibilityService {
         clearGemini();
         lastLabel = null;
         previousBoard = null;
+        previousLocalCell = -1;
         candidate = null;
         confirmed = null;
         cancelMessage();
@@ -216,6 +220,10 @@ public final class LiveScreenService extends AccessibilityService {
     private void show(TurnReader.Turn turn, int die, PawnReader.Board board, Bitmap pixels) {
         boolean stableBoard = board != null && board.equals(previousBoard);
         previousBoard = board;
+        int localCell = turn == TurnReader.Turn.SELECT && board != null
+                ? MovePicker.choose(board, die) : -1;
+        boolean stableLocalCell = localCell >= 0 && localCell == previousLocalCell;
+        previousLocalCell = localCell;
         if (turn != candidate || die != candidateDie) {
             if (turn != TurnReader.Turn.UNCLEAR) clearGemini();
             candidateSinceMs = SystemClock.elapsedRealtime();
@@ -229,7 +237,7 @@ public final class LiveScreenService extends AccessibilityService {
             return;
         }
 
-        if (turn == TurnReader.Turn.SELECT && !stableBoard) return;
+
         confirmed = turn;
         if (turn == TurnReader.Turn.FINISHED) {
             stop();
@@ -237,13 +245,12 @@ public final class LiveScreenService extends AccessibilityService {
             return;
         }
         if (turn == TurnReader.Turn.WAIT) lastTap = null;
-        int selectedCell = turn == TurnReader.Turn.SELECT && board != null
-                ? MovePicker.choose(board, die) : -1;
+        int selectedCell = stableLocalCell ? localCell : -1;
         boolean shouldRoll = turn == TurnReader.Turn.ROLL;
         if (geminiKey != null && gameBoard && gameInForeground() && turn != lastTap
                 && (shouldRoll || turn == TurnReader.Turn.SELECT)) {
             int localAction = shouldRoll ? GeminiMoves.ROLL_ACTION : selectedCell;
-            int action = resolveGemini(board, die, pixels, localAction);
+            int action = resolveGemini(board, die, pixels, localAction, shouldRoll || stableBoard);
             shouldRoll = turn == TurnReader.Turn.ROLL && action == GeminiMoves.ROLL_ACTION;
             selectedCell = turn == TurnReader.Turn.SELECT ? action : -1;
         }
@@ -265,8 +272,13 @@ public final class LiveScreenService extends AccessibilityService {
         }
         if (play && (turn == TurnReader.Turn.ROLL || turn == TurnReader.Turn.SELECT)) {
             if (!gameBoard) label += " · board layout unclear";
-            else if (turn == lastTap) label += " · tap sent";
+            else if (turn == lastTap) {
+                label += " · tap sent";
+                if ("using local move".equals(geminiStatus)) label += " · local choice";
+            }
             else if (turn == TurnReader.Turn.SELECT && die == 0) label += " · reading die";
+            else if (turn == TurnReader.Turn.SELECT && !stableBoard && !stableLocalCell)
+                label += " · waiting for stable yellow piece";
             else if (geminiKey != null && geminiStatus != null)
                 label += " · " + geminiStatus;
             else if (turn == TurnReader.Turn.ROLL && geminiKey != null && !shouldRoll)
@@ -276,6 +288,10 @@ public final class LiveScreenService extends AccessibilityService {
             else label += " · Android declined tap";
         }
         if (label.equals(lastLabel)) return;
+        if (turn == TurnReader.Turn.SELECT) {
+            getSharedPreferences("diagnostics", MODE_PRIVATE).edit()
+                    .putString("last_move", label).apply();
+        }
         cancelMessage();
         lastLabel = label;
         message = Toast.makeText(this, "LudoSaathi · " + label, Toast.LENGTH_SHORT);
@@ -288,10 +304,12 @@ public final class LiveScreenService extends AccessibilityService {
         geminiStatus = null;
     }
 
-    private int resolveGemini(PawnReader.Board board, int die, Bitmap pixels, int localAction) {
+    private int resolveGemini(PawnReader.Board board, int die, Bitmap pixels, int localAction,
+                              boolean stableBoard) {
         long now = SystemClock.elapsedRealtime();
         GeminiTurn current = new GeminiTurn(board, die);
-        if (current.equals(geminiTurn) && geminiDecision != null) {
+        if (stableBoard && current.equals(geminiTurn) && geminiDecision != null
+                && geminiDecision.action() >= 0) {
             if (!geminiDecision.protectLead() || !turnHasTime(pixels)) return geminiDecision.action();
             if (!leadHoldUsed) {
                 leadHoldUsed = true;
@@ -304,10 +322,11 @@ public final class LiveScreenService extends AccessibilityService {
             return geminiDecision.action();
         }
         if (now - candidateSinceMs >= GEMINI_BUDGET_MS) {
-            geminiStatus = "using local move";
+            if (localAction >= 0) geminiStatus = "using local move";
+            else geminiStatus = "no confirmed local move";
             return localAction;
         }
-        if (localAction >= 0) requestGemini(board, die, pixels);
+        if (stableBoard && localAction >= 0) requestGemini(board, die, pixels);
         return -1;
     }
 

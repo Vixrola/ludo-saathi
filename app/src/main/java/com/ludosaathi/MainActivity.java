@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
     private TurnReader reader;
     private Button inspect;
     private TextView status;
+    private TextView lastMove;
     private EditText timestamp;
 
     @Override
@@ -120,9 +121,18 @@ public final class MainActivity extends Activity {
         status = new TextView(this);
         status.setText("Choose the original yellow-seat test recording.");
         layout.addView(status);
+        lastMove = new TextView(this);
+        layout.addView(lastMove);
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(layout);
         setContentView(scroll);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        String move = getSharedPreferences("diagnostics", MODE_PRIVATE).getString("last_move", "");
+        lastMove.setText(move.isEmpty() ? "" : "Last move status · " + move);
     }
 
     @Override
