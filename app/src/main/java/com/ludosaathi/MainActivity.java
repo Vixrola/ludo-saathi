@@ -98,7 +98,7 @@ public final class MainActivity extends Activity {
             key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             new AlertDialog.Builder(this)
                     .setTitle("Gemini auto-play")
-                    .setMessage("Sends a cropped board image and legal move choices to Google. "
+                    .setMessage("Sends cropped board or dice images and legal move choices to Google. "
                             + "API usage may incur charges. The key is kept for this session.")
                     .setView(key)
                     .setNegativeButton("Cancel", null)
