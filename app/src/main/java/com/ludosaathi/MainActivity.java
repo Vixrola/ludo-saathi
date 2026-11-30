@@ -1,0 +1,128 @@
+package com.ludosaathi;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    private static final int PICK_VIDEO = 1;
+    private final ExecutorService readerThread = Executors.newSingleThreadExecutor();
+    private Uri recording;
+    private TurnReader reader;
+    private Button inspect;
+    private TextView status;
+    private EditText timestamp;
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+        layout.setPadding(padding, padding, padding, padding);
+
+        TextView title = new TextView(this);
+        title.setText("LudoSaathi");
+        title.setTextSize(26);
+        layout.addView(title);
+
+        Button pick = new Button(this);
+        pick.setText("Choose reference recording");
+        pick.setOnClickListener(view -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.setType("video/*");
+            startActivityForResult(intent, PICK_VIDEO);
+        });
+        layout.addView(pick);
+
+        timestamp = new EditText(this);
+        timestamp.setHint("Seconds from video start");
+        timestamp.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        timestamp.setText("6");
+        layout.addView(timestamp);
+
+        inspect = new Button(this);
+        inspect.setText("Read match state");
+        inspect.setEnabled(false);
+        inspect.setOnClickListener(view -> inspect());
+        layout.addView(inspect);
+
+        status = new TextView(this);
+        status.setText("Choose the original yellow-seat test recording.");
+        layout.addView(status);
+        setContentView(layout);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == PICK_VIDEO && result == RESULT_OK && data != null && data.getData() != null) {
+            recording = data.getData();
+            reader = null;
+            status.setText("Recording selected.");
+            inspect.setEnabled(true);
+        }
+    }
+
+    private void inspect() {
+        final double seconds;
+        try {
+            seconds = Double.parseDouble(timestamp.getText().toString());
+        } catch (NumberFormatException exception) {
+            status.setText("Enter the time in seconds.");
+            return;
+        }
+        Uri selected = recording;
+        TurnReader previous = reader;
+        inspect.setEnabled(false);
+        status.setText("Reading recording…");
+        readerThread.execute(() -> {
+            TurnReader calibrated = previous;
+            String message;
+            try (MediaMetadataRetriever video = new MediaMetadataRetriever()) {
+                video.setDataSource(this, selected);
+                String duration = video.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                if (duration == null || Long.parseLong(duration) <= 310_000) {
+                    throw new IllegalArgumentException("Choose the original reference recording.");
+                }
+                if (!Double.isFinite(seconds) || seconds < 0 || seconds * 1000 >= Long.parseLong(duration)) {
+                    throw new IllegalArgumentException("Enter a time inside the recording.");
+                }
+                if (calibrated == null) calibrated = new TurnReader(video);
+                message = switch (calibrated.classify(video, seconds)) {
+                    case ROLL -> "Your turn · Roll the dice";
+                    case SELECT -> "Your turn · Choose a piece";
+                    case WAIT -> "Opponent's turn · Wait";
+                    case FINISHED -> "Result screen · Match complete";
+                    case UNCLEAR -> "Unclear · Wait for a clear screen";
+                };
+            } catch (Exception exception) {
+                message = exception.getMessage() == null ? "Could not read this recording." : exception.getMessage();
+            }
+            TurnReader ready = calibrated;
+            String output = message;
+            runOnUiThread(() -> {
+                if (isDestroyed() || !selected.equals(recording)) return;
+                reader = ready;
+                status.setText(output);
+                inspect.setEnabled(true);
+            });
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        readerThread.shutdownNow();
+        super.onDestroy();
+    }
+}
