@@ -1,5 +1,6 @@
 package com.ludosaathi;
 
+import java.util.List;
 
 /** Scores a move on the timed yellow/red board. Cell IDs are row * 15 + column. */
 final class MovePicker {
@@ -34,35 +35,71 @@ final class MovePicker {
     }
 
     static int choose(PawnReader.Board board, int die) {
-        if (die < 1 || die > 6 || board.yellow().isEmpty()
-                || board.yellow().size() > 4 || board.red().size() > 4)
-            return -1;
+        return choose(board.yellow(), board.red(), die);
+    }
+
+    static int choose(List<Integer> yellowCells, List<Integer> redCells, int die) {
+        if (die < 1 || die > 6 || yellowCells.isEmpty()
+                || yellowCells.size() > 4 || redCells.size() > 4) return -1;
+        int[] yellow = yellowCells.stream().mapToInt(cell -> index(YELLOW, cell)).toArray();
+        int[] red = redCells.stream().mapToInt(cell -> index(RED, cell)).toArray();
         int bestCell = -1;
         int bestScore = Integer.MIN_VALUE;
-        for (int cell : board.yellow()) {
-            int from = index(YELLOW, cell);
+
+        for (int pawn = 0; pawn < yellow.length; pawn++) {
+            int from = yellow[pawn];
             int to = from + die;
-            if (from < 0 || to > 56) continue;
+            if (from < 0 || to >= YELLOW.length) continue;
+
+            int[] moved = yellow.clone();
+            moved[pawn] = to;
+            int[] opponent = red.clone();
+            int gain = advanceScore(die, to);
             int destination = YELLOW[to];
-            int reward = die + (to == 56 ? 56 : 0);
-            boolean[] risks = new boolean[7];
-            if (!safe(destination) && to <= 50) {
-                for (int enemy : board.red()) {
-                    int position = index(RED, enemy);
-                    if (position < 0) continue;
-                    if (enemy == destination) reward += position;
-                    for (int roll = 1; roll <= 6 && position + roll <= 50; roll++) {
-                        if (RED[position + roll] == destination) risks[roll] = true;
+            if (to <= 50 && !safe(destination)) {
+                for (int enemy = 0; enemy < opponent.length; enemy++) {
+                    int progress = opponent[enemy];
+                    if (progress >= 0 && progress <= 50 && RED[progress] == destination) {
+                        gain += progress;
+                        opponent[enemy] = 0;
                     }
                 }
             }
-            int score = 6 * reward;
-            for (boolean risk : risks) if (risk) score -= to;
+            int score = 6 * gain - opponentReplyTotal(moved, opponent);
             if (score > bestScore) {
                 bestScore = score;
-                bestCell = cell;
+                bestCell = YELLOW[from];
             }
         }
         return bestCell;
+    }
+
+    private static int advanceScore(int roll, int to) {
+        return roll + (to == 56 ? 56 : 0);
+    }
+
+    private static int opponentReplyTotal(int[] yellow, int[] red) {
+        int total = 0;
+        // Evaluate the best visible reply for each equally likely die result.
+        for (int roll = 1; roll <= 6; roll++) {
+            int best = 0;
+            for (int from : red) {
+                int to = from + roll;
+                if (from < 0 || to >= RED.length) continue;
+
+                int reward = advanceScore(roll, to);
+                int destination = RED[to];
+                if (to <= 50 && !safe(destination)) {
+                    for (int progress : yellow) {
+                        if (progress >= 0 && progress <= 50 && YELLOW[progress] == destination) {
+                            reward += progress;
+                        }
+                    }
+                }
+                best = Math.max(best, reward);
+            }
+            total += best;
+        }
+        return total;
     }
 }
