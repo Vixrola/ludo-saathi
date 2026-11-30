@@ -20,7 +20,9 @@ public final class LiveScreenService extends AccessibilityService {
     private String foreground;
     private long expiresAt;
     private long session;
-    private TurnReader.Turn previous;
+    private TurnReader.Turn candidate;
+    private TurnReader.Turn confirmed;
+    private Toast message;
 
     static boolean isConnected() {
         return connected != null;
@@ -43,7 +45,7 @@ public final class LiveScreenService extends AccessibilityService {
         session++;
         reader = null;
         target = null;
-        previous = null;
+        clearObservation();
         handler.removeCallbacks(poll);
     }
 
@@ -54,7 +56,9 @@ public final class LiveScreenService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event.getPackageName() != null) foreground = event.getPackageName().toString();
+        if (event.getPackageName() == null) return;
+        foreground = event.getPackageName().toString();
+        if (target != null && !target.equals(foreground)) clearObservation();
     }
 
     @Override
@@ -86,10 +90,16 @@ public final class LiveScreenService extends AccessibilityService {
                 try (HardwareBuffer buffer = result.getHardwareBuffer()) {
                     if (request != session || !target.equals(foreground)) return;
                     Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                    if (hardware == null) return;
+                    if (hardware == null) {
+                        clearObservation();
+                        return;
+                    }
                     try {
                         Bitmap pixels = hardware.copy(Bitmap.Config.ARGB_8888, false);
-                        if (pixels == null) return;
+                        if (pixels == null) {
+                            clearObservation();
+                            return;
+                        }
                         try {
                             show(reader.classify(pixels));
                         } finally {
@@ -112,9 +122,32 @@ public final class LiveScreenService extends AccessibilityService {
         });
     }
 
+    private void clearObservation() {
+        candidate = null;
+        confirmed = null;
+        cancelMessage();
+    }
+
+    private void cancelMessage() {
+        if (message == null) return;
+        message.cancel();
+        message = null;
+    }
+
     private void show(TurnReader.Turn turn) {
-        if (turn == previous) return;
-        previous = turn;
+        if (turn != candidate) {
+            cancelMessage();
+            candidate = turn;
+            confirmed = null;
+            return;
+        }
+        if (turn == confirmed) return;
+        confirmed = turn;
+        if (turn == TurnReader.Turn.FINISHED) {
+            stop();
+            Toast.makeText(this, "LudoSaathi · MATCH COMPLETE", Toast.LENGTH_SHORT).show();
+            return;
+        }
         String label = switch (turn) {
             case ROLL -> "YOUR TURN · ROLL";
             case SELECT -> "YOUR TURN · SELECT";
@@ -122,7 +155,7 @@ public final class LiveScreenService extends AccessibilityService {
             case FINISHED -> "MATCH COMPLETE";
             case UNCLEAR -> "SCREEN UNCLEAR";
         };
-        Toast.makeText(this, "LudoSaathi · " + label, Toast.LENGTH_SHORT).show();
-        if (turn == TurnReader.Turn.FINISHED) stop();
+        message = Toast.makeText(this, "LudoSaathi · " + label, Toast.LENGTH_SHORT);
+        message.show();
     }
 }
