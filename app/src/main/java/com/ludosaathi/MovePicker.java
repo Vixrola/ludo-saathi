@@ -34,6 +34,15 @@ final class MovePicker {
         return false;
     }
 
+    static List<Integer> legalCells(PawnReader.Board board, int die) {
+        if (die < 1 || die > 6 || board.yellow().size() > 4 || board.red().size() > 4)
+            return List.of();
+        return board.yellow().stream().distinct().filter(cell -> {
+            int progress = index(YELLOW, cell);
+            return progress >= 0 && progress + die < YELLOW.length;
+        }).collect(java.util.stream.Collectors.toList());
+    }
+
     static int choose(PawnReader.Board board, int die) {
         return choose(board.yellow(), board.red(), die);
     }

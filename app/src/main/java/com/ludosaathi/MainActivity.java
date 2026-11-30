@@ -90,6 +90,25 @@ public final class MainActivity extends Activity {
         play.setText("Start auto-play");
         play.setOnClickListener(view -> chooseLiveApp(true));
         layout.addView(play);
+        Button gemini = new Button(this);
+        gemini.setText("Start Gemini auto-play");
+        gemini.setOnClickListener(view -> {
+            EditText key = new EditText(this);
+            key.setHint("Gemini API key");
+            key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            new AlertDialog.Builder(this)
+                    .setTitle("Gemini auto-play")
+                    .setMessage("Sends a cropped board image and legal move choices to Google. "
+                            + "API usage may incur charges. The key is kept for this session.")
+                    .setView(key)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Continue", (dialog, which) -> {
+                        String entered = key.getText().toString().trim();
+                        if (entered.isEmpty()) status.setText("Enter a Gemini API key.");
+                        else chooseLiveApp(true, entered);
+                    }).show();
+        });
+        layout.addView(gemini);
         Button stop = new Button(this);
         stop.setText("Stop live session");
         stop.setOnClickListener(view -> {
@@ -101,7 +120,9 @@ public final class MainActivity extends Activity {
         status = new TextView(this);
         status.setText("Choose the original yellow-seat test recording.");
         layout.addView(status);
-        setContentView(layout);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(layout);
+        setContentView(scroll);
     }
 
     @Override
@@ -175,6 +196,10 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseLiveApp(boolean play) {
+        chooseLiveApp(play, null);
+    }
+
+    private void chooseLiveApp(boolean play, String geminiKey) {
         if (reader == null) {
             status.setText("Choose the reference recording and tap Read match state first.");
             return;
@@ -199,7 +224,7 @@ public final class MainActivity extends Activity {
                     Intent launch = new Intent(launcher)
                             .setClassName(app.activityInfo.packageName, app.activityInfo.name)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    LiveScreenService.start(reader, app.activityInfo.packageName, play);
+                    LiveScreenService.start(reader, app.activityInfo.packageName, play, geminiKey);
                     try {
                         startActivity(launch);
                     } catch (RuntimeException exception) {
