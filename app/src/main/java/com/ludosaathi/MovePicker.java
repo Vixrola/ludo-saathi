@@ -1,5 +1,7 @@
 package com.ludosaathi;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /** Scores a move on the timed yellow/red board. Cell IDs are row * 15 + column. */
@@ -34,53 +36,49 @@ final class MovePicker {
         return false;
     }
 
-    static List<Integer> legalCells(PawnReader.Board board, int die) {
-        if (die < 1 || die > 6 || board.yellow().size() > 4 || board.red().size() > 4)
-            return List.of();
-        return board.yellow().stream().distinct().filter(cell -> {
-            int progress = index(YELLOW, cell);
-            return progress >= 0 && progress + die < YELLOW.length;
-        }).collect(java.util.stream.Collectors.toList());
-    }
+    record Move(int source, int destination, int homeBonus, int capturePoints,
+                int opponentReplyTotal, int expectedSwingTimesSix) {}
 
     static int choose(PawnReader.Board board, int die) {
-        return choose(board.yellow(), board.red(), die);
+        List<Move> moves = assess(board.yellow(), board.red(), die);
+        return moves.isEmpty() ? -1 : moves.get(0).source();
     }
 
-    static int choose(List<Integer> yellowCells, List<Integer> redCells, int die) {
+    static List<Move> assess(List<Integer> yellowCells, List<Integer> redCells, int die) {
         if (die < 1 || die > 6 || yellowCells.isEmpty()
-                || yellowCells.size() > 4 || redCells.size() > 4) return -1;
+                || yellowCells.size() > 4 || redCells.size() > 4) return List.of();
         int[] yellow = yellowCells.stream().mapToInt(cell -> index(YELLOW, cell)).toArray();
         int[] red = redCells.stream().mapToInt(cell -> index(RED, cell)).toArray();
-        int bestCell = -1;
-        int bestScore = Integer.MIN_VALUE;
+        List<Move> moves = new ArrayList<>();
+        boolean[] evaluated = new boolean[YELLOW.length];
 
         for (int pawn = 0; pawn < yellow.length; pawn++) {
             int from = yellow[pawn];
             int to = from + die;
-            if (from < 0 || to >= YELLOW.length) continue;
+            if (from < 0 || to >= YELLOW.length || evaluated[from]) continue;
+            evaluated[from] = true;
 
             int[] moved = yellow.clone();
             moved[pawn] = to;
             int[] opponent = red.clone();
-            int gain = advanceScore(die, to);
+            int capturePoints = 0;
             int destination = YELLOW[to];
             if (to <= 50 && !safe(destination)) {
                 for (int enemy = 0; enemy < opponent.length; enemy++) {
                     int progress = opponent[enemy];
                     if (progress >= 0 && progress <= 50 && RED[progress] == destination) {
-                        gain += progress;
+                        capturePoints += progress;
                         opponent[enemy] = 0;
                     }
                 }
             }
-            int score = 6 * gain - opponentReplyTotal(moved, opponent);
-            if (score > bestScore) {
-                bestScore = score;
-                bestCell = YELLOW[from];
-            }
+            int reply = opponentReplyTotal(moved, opponent);
+            int score = 6 * (advanceScore(die, to) + capturePoints) - reply;
+            moves.add(new Move(YELLOW[from], destination, to == 56 ? 56 : 0,
+                    capturePoints, reply, score));
         }
-        return bestCell;
+        moves.sort(Comparator.comparingInt(Move::expectedSwingTimesSix).reversed());
+        return moves;
     }
 
     private static int advanceScore(int roll, int to) {

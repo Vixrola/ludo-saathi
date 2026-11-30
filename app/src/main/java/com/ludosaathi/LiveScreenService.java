@@ -287,8 +287,11 @@ public final class LiveScreenService extends AccessibilityService {
         if (geminiBusy || SystemClock.elapsedRealtime() - lastGeminiRequestMs < 3000) return -1;
         clearGemini();
         boolean roll = board == null;
+        java.util.List<MovePicker.Move> moves = roll ? java.util.List.of()
+                : MovePicker.assess(board.yellow(), board.red(), die);
         java.util.List<Integer> legal = roll ? java.util.List.of(GeminiMoves.ROLL_ACTION)
-                : MovePicker.legalCells(board, die);
+                : moves.stream().map(MovePicker.Move::source)
+                        .collect(java.util.stream.Collectors.toList());
         if (legal.isEmpty()) return -1;
 
         byte[] image;
@@ -309,7 +312,7 @@ public final class LiveScreenService extends AccessibilityService {
             int cell = -1;
             String error = roll ? "Gemini did not confirm roll" : "Gemini returned no legal move";
             try {
-                cell = GeminiMoves.choose(key, image, die, legal);
+                cell = GeminiMoves.choose(key, image, die, legal, moves);
             } catch (java.io.IOException failure) {
                 String message = failure.getMessage();
                 error = message != null && message.matches("Gemini HTTP [0-9]{3}")
