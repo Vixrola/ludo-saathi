@@ -45,6 +45,14 @@ def distance(first: bytes, second: bytes) -> float:
     return sum(abs(a - b) for a, b in zip(first, second)) / len(first)
 
 
+def die_cues(die: bytes) -> tuple[bool, bool]:
+    pixels = list(zip(die[::3], die[1::3], die[2::3]))
+    bright = sum(min(pixel) >= 160 for pixel in pixels)
+    outline = sum(g >= 100 and g - b >= 30 and 2 * g - r - b >= 35
+                  for r, g, b in pixels)
+    return bright >= 100, outline >= 20
+
+
 class ReplayReader:
     def __init__(self, calibration: Path):
         self.templates = {
@@ -62,13 +70,23 @@ class ReplayReader:
             return "finished"
 
         dice = signature(frame, DICE_BOXES)
+        midpoint = len(dice) // 2
+        own_bright, own_outline = die_cues(dice[:midpoint])
+        opponent_bright, opponent_outline = die_cues(dice[midpoint:])
+        if opponent_bright or opponent_outline:
+            return "unclear" if own_bright or own_outline else "wait"
+        if own_bright:
+            return "roll"
+        if own_outline:
+            return "select"
+
         ranked = sorted(
             (min(distance(dice, reference) for reference in templates), label)
             for label, templates in self.templates.items()
             if label != "finished"
         )
         (best_distance, label), (next_distance, _) = ranked[:2]
-        if best_distance > 30 or next_distance - best_distance < 3:
+        if label != "wait" or best_distance > 30 or next_distance - best_distance < 3:
             return "unclear"
         return label
 

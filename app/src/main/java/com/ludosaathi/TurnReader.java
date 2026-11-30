@@ -43,6 +43,16 @@ final class TurnReader {
             return Turn.FINISHED;
         }
         int[] dice = signature(frame, DICE);
+        boolean ownBright = brightFace(dice, 0);
+        boolean opponentBright = brightFace(dice, SIZE * SIZE);
+        boolean ownOutline = activeOutline(dice, 0);
+        boolean opponentOutline = activeOutline(dice, SIZE * SIZE);
+        if (opponentBright || opponentOutline) {
+            return ownBright || ownOutline ? Turn.UNCLEAR : Turn.WAIT;
+        }
+        if (ownBright) return Turn.ROLL;
+        if (ownOutline) return Turn.SELECT;
+
         Turn best = Turn.UNCLEAR;
         double closest = Double.POSITIVE_INFINITY;
         double second = Double.POSITIVE_INFINITY;
@@ -59,7 +69,32 @@ final class TurnReader {
                 second = Math.min(second, weight);
             }
         }
-        return closest > 30 || second - closest < 3 ? Turn.UNCLEAR : best;
+        return best == Turn.WAIT && closest <= 30 && second - closest >= 3
+                ? Turn.WAIT : Turn.UNCLEAR;
+    }
+
+    private static boolean brightFace(int[] pixels, int offset) {
+        int bright = 0;
+        for (int index = offset; index < offset + SIZE * SIZE; index++) {
+            int color = pixels[index];
+            if (((color >> 16) & 255) >= 160 && ((color >> 8) & 255) >= 160
+                    && (color & 255) >= 160) bright++;
+        }
+        return bright >= 100;
+    }
+
+    private static boolean activeOutline(int[] pixels, int offset) {
+        int colored = 0;
+        for (int index = offset; index < offset + SIZE * SIZE; index++) {
+            int color = pixels[index];
+            int red = (color >> 16) & 255;
+            int green = (color >> 8) & 255;
+            int blue = color & 255;
+            boolean greenOrGold = green >= 100 && green - blue >= 30
+                    && 2 * green - red - blue >= 35;
+            if (greenOrGold) colored++;
+        }
+        return colored >= 20;
     }
 
     private static Bitmap frame(MediaMetadataRetriever video, double seconds) {
