@@ -35,6 +35,7 @@ public final class LiveScreenService extends AccessibilityService {
     private TurnReader.Turn confirmed;
     private Toast message;
     private String lastLabel;
+    private int lastCaptureError = -1;
     private int candidateDie;
     private PawnReader.Board previousBoard;
 
@@ -49,6 +50,7 @@ public final class LiveScreenService extends AccessibilityService {
         connected.play = play;
         connected.target = packageName;
         connected.expiresAt = SystemClock.elapsedRealtime() + SESSION_LENGTH_MS;
+        Toast.makeText(connected, "LudoSaathi · looking for game screen", Toast.LENGTH_SHORT).show();
         connected.handler.post(connected.poll);
     }
 
@@ -58,6 +60,7 @@ public final class LiveScreenService extends AccessibilityService {
 
     private void stop() {
         session++;
+        lastCaptureError = -1;
         reader = null;
         play = false;
         lastTap = null;
@@ -90,13 +93,20 @@ public final class LiveScreenService extends AccessibilityService {
         super.onDestroy();
     }
 
+    private boolean gameInForeground() {
+        android.view.accessibility.AccessibilityNodeInfo root = getRootInActiveWindow();
+        return root != null ? target.contentEquals(
+                root.getPackageName() == null ? "" : root.getPackageName())
+                : target.equals(foreground);
+    }
+
     private void readScreen() {
         if (reader == null) return;
         if (SystemClock.elapsedRealtime() >= expiresAt) {
             stop();
             return;
         }
-        if (!target.equals(foreground)) {
+        if (!gameInForeground()) {
             handler.postDelayed(poll, 650);
             return;
         }
@@ -105,7 +115,7 @@ public final class LiveScreenService extends AccessibilityService {
             @Override
             public void onSuccess(ScreenshotResult result) {
                 try (HardwareBuffer buffer = result.getHardwareBuffer()) {
-                    if (request != session || !target.equals(foreground)) return;
+                    if (request != session || !gameInForeground()) return;
                     Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                     if (hardware == null) {
                         clearObservation();
@@ -118,6 +128,7 @@ public final class LiveScreenService extends AccessibilityService {
                             return;
                         }
                         try {
+                            lastCaptureError = -1;
                             frameWidth = pixels.getWidth();
                             frameHeight = pixels.getHeight();
                             gameBoard = boardVisible(pixels);
@@ -139,7 +150,12 @@ public final class LiveScreenService extends AccessibilityService {
             @Override
             public void onFailure(int errorCode) {
                 if (request != session) return;
-                show(TurnReader.Turn.UNCLEAR, 0, null);
+                clearObservation();
+                if (lastCaptureError != errorCode) {
+                    lastCaptureError = errorCode;
+                    Toast.makeText(LiveScreenService.this,
+                            "LudoSaathi · screen capture error " + errorCode, Toast.LENGTH_SHORT).show();
+                }
                 handler.postDelayed(poll, 1200);
             }
         });
@@ -179,7 +195,7 @@ public final class LiveScreenService extends AccessibilityService {
             return;
         }
         if (turn == TurnReader.Turn.WAIT) lastTap = null;
-        if (play && gameBoard && target.equals(foreground) && turn != lastTap) {
+        if (play && gameBoard && gameInForeground() && turn != lastTap) {
             if (turn == TurnReader.Turn.ROLL) tap(250, 1337, turn);
             if (turn == TurnReader.Turn.SELECT && board != null) {
                 int cell = MovePicker.choose(board, die);

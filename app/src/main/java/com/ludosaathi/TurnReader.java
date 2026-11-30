@@ -78,6 +78,10 @@ final class TurnReader {
         if (ownBright) return Turn.ROLL;
         if (ownOutline) return Turn.SELECT;
 
+        TurnModel.State predicted = TurnModel.predict(dice);
+        if (predicted == TurnModel.State.WAIT) return Turn.WAIT;
+        if (predicted == TurnModel.State.SELECT) return Turn.SELECT;
+
         Turn best = Turn.UNCLEAR;
         double closest = Double.POSITIVE_INFINITY;
         double second = Double.POSITIVE_INFINITY;
