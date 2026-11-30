@@ -1,6 +1,11 @@
 package com.ludosaathi;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.pm.ResolveInfo;
+import android.provider.Settings;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.Intent;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
@@ -56,6 +61,25 @@ public final class MainActivity extends Activity {
         inspect.setEnabled(false);
         inspect.setOnClickListener(view -> inspect());
         layout.addView(inspect);
+
+        Button permission = new Button(this);
+        permission.setText("Enable live screen reader");
+        permission.setOnClickListener(view ->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        layout.addView(permission);
+
+        Button live = new Button(this);
+        live.setText("Read live game screen");
+        live.setOnClickListener(view -> chooseLiveApp());
+        layout.addView(live);
+
+        Button stop = new Button(this);
+        stop.setText("Stop live session");
+        stop.setOnClickListener(view -> {
+            LiveScreenService.end();
+            status.setText("Live session stopped.");
+        });
+        layout.addView(stop);
 
         status = new TextView(this);
         status.setText("Choose the original yellow-seat test recording.");
@@ -118,6 +142,42 @@ public final class MainActivity extends Activity {
                 inspect.setEnabled(true);
             });
         });
+    }
+
+    private void chooseLiveApp() {
+        if (reader == null) {
+            status.setText("Choose the reference recording and tap Read match state first.");
+            return;
+        }
+        if (!LiveScreenService.isConnected()) {
+            status.setText("Enable LudoSaathi in Android Accessibility settings first.");
+            return;
+        }
+
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> apps = new ArrayList<>(
+                getPackageManager().queryIntentActivities(launcher, 0));
+        apps.removeIf(app -> getPackageName().equals(app.activityInfo.packageName));
+        apps.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
+        CharSequence[] labels = apps.stream()
+                .map(app -> app.loadLabel(getPackageManager()))
+                .toArray(CharSequence[]::new);
+        new AlertDialog.Builder(this)
+                .setTitle("Choose the game app to read")
+                .setItems(labels, (dialog, index) -> {
+                    ResolveInfo app = apps.get(index);
+                    Intent launch = new Intent(launcher)
+                            .setClassName(app.activityInfo.packageName, app.activityInfo.name)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    LiveScreenService.start(reader, app.activityInfo.packageName);
+                    try {
+                        startActivity(launch);
+                    } catch (RuntimeException exception) {
+                        LiveScreenService.end();
+                        status.setText("Could not open the selected app.");
+                    }
+                })
+                .show();
     }
 
     @Override

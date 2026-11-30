@@ -32,30 +32,34 @@ final class TurnReader {
     Turn classify(MediaMetadataRetriever video, double seconds) {
         Bitmap frame = frame(video, seconds);
         try {
-            if (distance(signature(frame, RESULT), references.get(Turn.FINISHED)[0]) < 12) {
-                return Turn.FINISHED;
-            }
-            int[] dice = signature(frame, DICE);
-            Turn best = Turn.UNCLEAR;
-            double closest = Double.POSITIVE_INFINITY;
-            double second = Double.POSITIVE_INFINITY;
-            for (Turn candidate : new Turn[]{Turn.ROLL, Turn.SELECT, Turn.WAIT}) {
-                double weight = Double.POSITIVE_INFINITY;
-                for (int[] reference : references.get(candidate)) {
-                    weight = Math.min(weight, distance(dice, reference));
-                }
-                if (weight < closest) {
-                    second = closest;
-                    closest = weight;
-                    best = candidate;
-                } else {
-                    second = Math.min(second, weight);
-                }
-            }
-            return closest > 30 || second - closest < 3 ? Turn.UNCLEAR : best;
+            return classify(frame);
         } finally {
             frame.recycle();
         }
+    }
+
+    Turn classify(Bitmap frame) {
+        if (distance(signature(frame, RESULT), references.get(Turn.FINISHED)[0]) < 12) {
+            return Turn.FINISHED;
+        }
+        int[] dice = signature(frame, DICE);
+        Turn best = Turn.UNCLEAR;
+        double closest = Double.POSITIVE_INFINITY;
+        double second = Double.POSITIVE_INFINITY;
+        for (Turn candidate : new Turn[]{Turn.ROLL, Turn.SELECT, Turn.WAIT}) {
+            double weight = Double.POSITIVE_INFINITY;
+            for (int[] reference : references.get(candidate)) {
+                weight = Math.min(weight, distance(dice, reference));
+            }
+            if (weight < closest) {
+                second = closest;
+                closest = weight;
+                best = candidate;
+            } else {
+                second = Math.min(second, weight);
+            }
+        }
+        return closest > 30 || second - closest < 3 ? Turn.UNCLEAR : best;
     }
 
     private static Bitmap frame(MediaMetadataRetriever video, double seconds) {
