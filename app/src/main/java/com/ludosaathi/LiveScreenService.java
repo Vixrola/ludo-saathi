@@ -36,6 +36,8 @@ public final class LiveScreenService extends AccessibilityService {
     private Toast message;
     private String lastLabel;
     private int lastCaptureError = -1;
+    private long captureGapMs = 850;
+    private long lastCaptureRequest = -10_000;
     private int candidateDie;
     private PawnReader.Board previousBoard;
 
@@ -110,6 +112,13 @@ public final class LiveScreenService extends AccessibilityService {
             handler.postDelayed(poll, 650);
             return;
         }
+        long now = SystemClock.elapsedRealtime();
+        long untilCapture = lastCaptureRequest + captureGapMs - now;
+        if (untilCapture > 0) {
+            handler.postDelayed(poll, untilCapture);
+            return;
+        }
+        lastCaptureRequest = now;
         long request = session;
         takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
             @Override
@@ -143,7 +152,7 @@ public final class LiveScreenService extends AccessibilityService {
                         hardware.recycle();
                     }
                 } finally {
-                    if (request == session) handler.postDelayed(poll, 850);
+                    if (request == session) handler.postDelayed(poll, captureGapMs);
                 }
             }
 
@@ -151,6 +160,16 @@ public final class LiveScreenService extends AccessibilityService {
             public void onFailure(int errorCode) {
                 if (request != session) return;
                 clearObservation();
+                if (errorCode == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
+                    captureGapMs = Math.min(10_000L, captureGapMs * 2);
+                    if (lastCaptureError != errorCode) {
+                        lastCaptureError = errorCode;
+                        Toast.makeText(LiveScreenService.this,
+                                "LudoSaathi · adjusting screenshot interval", Toast.LENGTH_SHORT).show();
+                    }
+                    handler.postDelayed(poll, captureGapMs);
+                    return;
+                }
                 if (lastCaptureError != errorCode) {
                     lastCaptureError = errorCode;
                     Toast.makeText(LiveScreenService.this,
