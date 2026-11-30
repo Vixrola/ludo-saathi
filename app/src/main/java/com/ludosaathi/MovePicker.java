@@ -34,7 +34,8 @@ final class MovePicker {
     }
 
     static int choose(PawnReader.Board board, int die) {
-        if (die < 1 || die > 6 || board.yellow().size() != 4 || board.red().size() != 4)
+        if (die < 1 || die > 6 || board.yellow().isEmpty()
+                || board.yellow().size() > 4 || board.red().size() > 4)
             return -1;
         int bestCell = -1;
         int bestScore = Integer.MIN_VALUE;
@@ -48,7 +49,7 @@ final class MovePicker {
             if (!safe(destination) && to <= 50) {
                 for (int enemy : board.red()) {
                     int position = index(RED, enemy);
-                    if (position < 0) return -1;
+                    if (position < 0) continue;
                     if (enemy == destination) reward += position;
                     for (int roll = 1; roll <= 6 && position + roll <= 50; roll++) {
                         if (RED[position + roll] == destination) risks[roll] = true;

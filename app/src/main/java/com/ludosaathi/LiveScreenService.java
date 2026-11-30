@@ -214,11 +214,12 @@ public final class LiveScreenService extends AccessibilityService {
             return;
         }
         if (turn == TurnReader.Turn.WAIT) lastTap = null;
+        int selectedCell = turn == TurnReader.Turn.SELECT && board != null
+                ? MovePicker.choose(board, die) : -1;
         if (play && gameBoard && gameInForeground() && turn != lastTap) {
             if (turn == TurnReader.Turn.ROLL) tap(250, 1337, turn);
-            if (turn == TurnReader.Turn.SELECT && board != null) {
-                int cell = MovePicker.choose(board, die);
-                if (cell >= 0) tap(50 + (cell % 15) * 44.25, 577 + (cell / 15) * 44.25 - 8, turn);
+            if (selectedCell >= 0) {
+                tap(50 + (selectedCell % 15) * 44.25, 577 + (selectedCell / 15) * 44.25 - 8, turn);
             }
         }
         String label = switch (turn) {
@@ -235,8 +236,8 @@ public final class LiveScreenService extends AccessibilityService {
             if (!gameBoard) label += " · board layout unclear";
             else if (turn == lastTap) label += " · tap sent";
             else if (turn == TurnReader.Turn.SELECT && die == 0) label += " · reading die";
-            else if (turn == TurnReader.Turn.SELECT && MovePicker.choose(board, die) < 0)
-                label += " · waiting for a complete playable board";
+            else if (turn == TurnReader.Turn.SELECT && selectedCell < 0)
+                label += " · no visible playable yellow piece";
             else label += " · Android declined tap";
         }
         if (label.equals(lastLabel)) return;
