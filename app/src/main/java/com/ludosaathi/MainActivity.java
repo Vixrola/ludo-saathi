@@ -70,9 +70,26 @@ public final class MainActivity extends Activity {
 
         Button live = new Button(this);
         live.setText("Read live game screen");
-        live.setOnClickListener(view -> chooseLiveApp());
+        live.setOnClickListener(view -> chooseLiveApp(false));
         layout.addView(live);
 
+        Button voice = new Button(this);
+        voice.setText("बोलें · खेलो / रुको");
+        voice.setOnClickListener(view -> {
+            Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, "free_form");
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
+            try {
+                startActivityForResult(intent, 2);
+            } catch (android.content.ActivityNotFoundException exception) {
+                status.setText("Voice recognition unavailable on this device.");
+            }
+        });
+        layout.addView(voice);
+        Button play = new Button(this);
+        play.setText("Start auto-play");
+        play.setOnClickListener(view -> chooseLiveApp(true));
+        layout.addView(play);
         Button stop = new Button(this);
         stop.setText("Stop live session");
         stop.setOnClickListener(view -> {
@@ -90,6 +107,19 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 2 && result == RESULT_OK && data != null) {
+            List<String> words = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (words == null || words.isEmpty()) return;
+            String command = words.get(0).trim().toLowerCase(java.util.Locale.ROOT);
+            if (command.matches("रुको|रुक जाओ|बंद करो|stop")) {
+                LiveScreenService.end();
+                status.setText("Live session stopped.");
+            } else if (command.matches("अब तुम खेलो|तुम खेलो|खेलो|play")) {
+                chooseLiveApp(true);
+            } else {
+                status.setText("कहें: अब तुम खेलो या रुको");
+            }
+        }
         if (request == PICK_VIDEO && result == RESULT_OK && data != null && data.getData() != null) {
             recording = data.getData();
             reader = null;
@@ -144,7 +174,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void chooseLiveApp() {
+    private void chooseLiveApp(boolean play) {
         if (reader == null) {
             status.setText("Choose the reference recording and tap Read match state first.");
             return;
@@ -169,7 +199,7 @@ public final class MainActivity extends Activity {
                     Intent launch = new Intent(launcher)
                             .setClassName(app.activityInfo.packageName, app.activityInfo.name)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    LiveScreenService.start(reader, app.activityInfo.packageName);
+                    LiveScreenService.start(reader, app.activityInfo.packageName, play);
                     try {
                         startActivity(launch);
                     } catch (RuntimeException exception) {

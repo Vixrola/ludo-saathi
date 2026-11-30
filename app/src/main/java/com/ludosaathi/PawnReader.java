@@ -21,6 +21,17 @@ final class PawnReader {
         pairs = new int[][]{patch(normal, 13, 6, true), patch(highlighted, 13, 6, true)};
     }
 
+    private int[] openingYellow, openingRed, threeYellow;
+
+    void learnOpening(Bitmap frame) {
+        openingYellow = patch(frame, 13, 6, true);
+        openingRed = patch(frame, 1, 8, true);
+    }
+
+    void learnThreeYellow(Bitmap frame) {
+        threeYellow = patch(frame, 13, 6, true);
+    }
+
     Board locate(Bitmap frame) {
         List<Integer> yellow = new ArrayList<>();
         List<Integer> red = new ArrayList<>();
@@ -28,7 +39,18 @@ final class PawnReader {
             for (int col = 0; col < 15; col++) {
                 if ((row >= 6 && row <= 8) == (col >= 6 && col <= 8)) continue;
                 int cell = row * 15 + col;
-                if (matches(patch(frame, row, col, true), pairs, 17)) {
+                int[] group = patch(frame, row, col, true);
+                if (cell == 201 || cell == 23) {
+                    boolean yellowStart = cell == 201;
+                    int[] opening = yellowStart ? openingYellow : openingRed;
+                    int count = matches(group, new int[][]{opening}, 9) ? 4 : 0;
+                    if (count == 0 && yellowStart && matches(group, new int[][]{threeYellow}, 9)) count = 3;
+                    if (count > 0) {
+                        for (int i = 0; i < count; i++) (yellowStart ? yellow : red).add(cell);
+                        continue;
+                    }
+                }
+                if (matches(group, pairs, 17)) {
                     yellow.add(cell);
                     yellow.add(cell);
                     continue;

@@ -17,6 +17,17 @@ public final class LiveScreenService extends AccessibilityService {
     private final Runnable poll = this::readScreen;
     private TurnReader reader;
     private String target;
+    private boolean play;
+    private TurnReader.Turn lastTap;
+    private int frameWidth, frameHeight;
+    private boolean gameBoard;
+
+    private static boolean boardVisible(Bitmap frame) {
+        int blue = frame.getPixel(90 * frame.getWidth() / 720, 750 * frame.getHeight() / 1640);
+        int green = frame.getPixel(600 * frame.getWidth() / 720, 1100 * frame.getHeight() / 1640);
+        return android.graphics.Color.blue(blue) > android.graphics.Color.red(blue) + 55
+                && android.graphics.Color.green(green) > android.graphics.Color.red(green) + 45;
+    }
     private String foreground;
     private long expiresAt;
     private long session;
@@ -30,10 +41,11 @@ public final class LiveScreenService extends AccessibilityService {
         return connected != null;
     }
 
-    static void start(TurnReader reader, String packageName) {
+    static void start(TurnReader reader, String packageName, boolean play) {
         if (connected == null) return;
         connected.stop();
         connected.reader = reader;
+        connected.play = play;
         connected.target = packageName;
         connected.expiresAt = SystemClock.elapsedRealtime() + SESSION_LENGTH_MS;
         connected.handler.post(connected.poll);
@@ -46,6 +58,8 @@ public final class LiveScreenService extends AccessibilityService {
     private void stop() {
         session++;
         reader = null;
+        play = false;
+        lastTap = null;
         target = null;
         clearObservation();
         handler.removeCallbacks(poll);
@@ -103,6 +117,9 @@ public final class LiveScreenService extends AccessibilityService {
                             return;
                         }
                         try {
+                            frameWidth = pixels.getWidth();
+                            frameHeight = pixels.getHeight();
+                            gameBoard = boardVisible(pixels);
                             TurnReader.Turn turn = reader.classify(pixels);
                             PawnReader.Board board = turn == TurnReader.Turn.SELECT
                                     ? reader.pawns.locate(pixels) : null;
@@ -158,6 +175,14 @@ public final class LiveScreenService extends AccessibilityService {
             Toast.makeText(this, "LudoSaathi · MATCH COMPLETE", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (turn == TurnReader.Turn.WAIT) lastTap = null;
+        if (play && gameBoard && target.equals(foreground) && turn != lastTap) {
+            if (turn == TurnReader.Turn.ROLL) tap(250, 1337, turn);
+            if (turn == TurnReader.Turn.SELECT && board != null) {
+                int cell = MovePicker.choose(board, die);
+                if (cell >= 0) tap(50 + (cell % 15) * 44.25, 577 + (cell / 15) * 44.25 - 8, turn);
+            }
+        }
         String label = switch (turn) {
             case ROLL -> "YOUR TURN · ROLL";
             case SELECT -> die == 0 ? "YOUR TURN · SELECT" : "DIE " + die + " · SELECT";
@@ -170,5 +195,15 @@ public final class LiveScreenService extends AccessibilityService {
         }
         message = Toast.makeText(this, "LudoSaathi · " + label, Toast.LENGTH_SHORT);
         message.show();
+    }
+
+    private void tap(double x, double y, TurnReader.Turn turn) {
+        android.graphics.Path path = new android.graphics.Path();
+        path.moveTo((float) (x * frameWidth / 720), (float) (y * frameHeight / 1640));
+        android.accessibilityservice.GestureDescription gesture =
+                new android.accessibilityservice.GestureDescription.Builder()
+                        .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 60))
+                        .build();
+        if (dispatchGesture(gesture, null, null)) lastTap = turn;
     }
 }

@@ -32,6 +32,18 @@ final class TurnReader {
         } finally {
             normal.recycle();
         }
+        Bitmap opening = frame(video, 1);
+        try {
+            pawns.learnOpening(opening);
+        } finally {
+            opening.recycle();
+        }
+        Bitmap three = frame(video, 15);
+        try {
+            pawns.learnThreeYellow(three);
+        } finally {
+            three.recycle();
+        }
     }
 
     private void save(MediaMetadataRetriever video, Turn turn, double... seconds) {
